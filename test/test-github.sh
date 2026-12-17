@@ -1322,9 +1322,11 @@ printf 'DAYS=7\nGO-2099-0005 exploited\nGO-2099-0001 long fixed\n' >"${SEALHOUSE
 grep -q GO-2099-0005 "${t}/due" || fail "vulns.lock did not take a named fix early"
 grep -q '^GO-2099-0001: its fix is over 7 days old, so its line in vulns.lock can go$' "${t}/due.err" || fail "an outdated vulns.lock line not reported"
 "${hack}/vuln-due.sh" --rows T app "${t}/due-summary" >"${t}/rows" 2>/dev/null
-printf 'T\tapp\t%s\n' $'GO-2099-0001\texample.com/vulnlib\tv1.0.0\tv1.0.1\t2026-01-01' \
-  "GO-2099-0005"$'\texample.com/young\tv1.0.0\tv1.0.1\t'"$(date -u -d '2 days ago' +%F)" \
-  "GO-2099-0006"$'\tstdlib\tv1.99.0\tv1.99.1\t'"$(date -u -d '5 days' +%F)" $'GO-2099-0003\texample.com/other\tv1.0.0\t\t' |
+# taken_at INFO DAYS prints the time a release INFO says was out DAYS days before ci takes it.
+taken_at() { date -u -d "$(jq -r .Time "${t}/proxy/$1.info") + $2 days" +%Y-%m-%dT%H:%M:%SZ; }
+printf 'T\tapp\t%s\n' $'GO-2099-0001\texample.com/vulnlib\tv1.0.0\tv1.0.1\t2026-01-01T00:00:00Z' \
+  "GO-2099-0005"$'\texample.com/young\tv1.0.0\tv1.0.1\t'"$(taken_at example.com/young/@v/v1.0.1 0)" \
+  "GO-2099-0006"$'\tstdlib\tv1.99.0\tv1.99.1\t'"$(taken_at golang.org/toolchain/@v/v0.0.1-go1.99.1.linux-amd64 7)" $'GO-2099-0003\texample.com/other\tv1.0.0\t\t' |
   cmp - "${t}/rows" || fail "vuln-due rows: $(cat "${t}/rows")"
 echo 'govulncheck: no reachable vulnerabilities' >"${t}/clean"
 [ "$("${hack}/vuln-due.sh" --rows T sigstore "${t}/clean")" = "$(printf 'T\tsigstore\t\t\t\t\t')" ] || fail "clean row"

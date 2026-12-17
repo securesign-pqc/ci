@@ -78,10 +78,11 @@ jq -s '
     nightly: [$ok[] | .date as $d | select(.nightly | length > 0) | .nightly | max_by(.created_at) | {date: $d, conclusion, url,
       jobs: (.jobs | map({key: .name, value: .conclusion}) | from_entries)}],
     soak: [$ok[].soak[]],
-    # A day counts its last scan. A fix bakes until its due day; rows from before due was recorded count as taken.
+    # A day counts its last scan. A fix bakes until its due time, or the start of its due day in rows that record only the day;
+    # rows from before due was recorded count as taken.
     vulns: [$ok[] | select(.vulns | length > 0) | (.vulns | map(.date) | max) as $last | .vulns |= map(select(.date == $last)) | {date,
-      fix: ([.vulns[] | select(.osv != "" and .fixed != "" and (.due // "") <= .date[:10])] | unique_by([.repo, .osv]) | length),
-      baking: ([.vulns[] | select(.osv != "" and .fixed != "" and (.due // "") > .date[:10])] | unique_by([.repo, .osv]) | length),
+      fix: ([.vulns[] | select(.osv != "" and .fixed != "" and (.due // "") <= .date)] | unique_by([.repo, .osv]) | length),
+      baking: ([.vulns[] | select(.osv != "" and .fixed != "" and (.due // "") > .date)] | unique_by([.repo, .osv]) | length),
       nofix: ([.vulns[] | select(.osv != "" and .fixed == "")] | unique_by([.repo, .osv]) | length),
       repos: ([.vulns[].repo] | unique | length)}],
     # The pins as the latest snapshot has them, or the last watch saw them in reports from before snapshots held pins.
