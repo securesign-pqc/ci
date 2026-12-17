@@ -3,7 +3,7 @@
 # was released vulns.lock's DAYS ago or more, or vulns.lock names the vulnerability. A line may
 # start "<repo>: ". The rest go to stderr with the day ci takes them.
 # vuln-due.sh --rows TIME REPO SUMMARY prints REPO's vuln-trend.tsv rows instead: one per finding,
-# with the day ci takes its fix, or one with an empty osv when REPO has none.
+# with the time ci takes its fix, or one with an empty osv when REPO has none.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -45,7 +45,7 @@ while IFS= read -r line; do
     due="${at}"
   fi
   if [ -n "${rows}" ]; then
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${time}" "${repo}" "${osv}" "${module}" "${version}" "${fixed}" "$(date -u -d "@${due}" +%F)"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${time}" "${repo}" "${osv}" "${module}" "${version}" "${fixed}" "$(date -u -d "@${due}" +%Y-%m-%dT%H:%M:%SZ)"
     found=1
   elif [ "${now}" -ge "${due}" ]; then
     echo "${line}"
