@@ -24,7 +24,7 @@ tagged="$(crane digest "${crane_args[@]}" "${registry}/${gh_org}/${component}:${
 [ "${tagged}" = "${digest}" ] || { echo "${component} ${branch} ${short} is ${tagged}, not ${digest}" >&2; exit 1; }
 "${root}/hack/verify-image.sh" "${image}" "${gh_org}/${fork}" "${commit}"
 
-GH_TOKEN="$(gh_app_token "${BOT_APP_ID:?}" "${BOT_APP_KEY:?}" '{"contents":"write","pull_requests":"write","members":"read"}' secure-sign-pqc-operator)"
+GH_TOKEN="$(gh_app_token "${BOT_APP_ID:?}" "${BOT_APP_KEY:?}" '{"contents":"write","pull_requests":"write"}' secure-sign-pqc-operator)"
 export GH_TOKEN
 
 case "${branch}" in
@@ -64,7 +64,6 @@ new="$(gh_commit "${operator}" main "Bump the ${version} ${component} image to $
 gh_branch "${operator}" "${bump}" "${new}"
 pr="$(jq -n --arg t "Bump the ${version} ${component} image to ${fork} ${branch} ${short}" --arg h "${bump}" \
   '{title: $t, head: $h, base: "main"}' | gh_pr "${operator}")"
-gh_request_review "${operator}" "$(jq -r .number <<<"${pr}")"
 echo "operator PR $(jq -r .number <<<"${pr}"): ${bump}"
 
 # A newer image makes an open bump of the same key stale.

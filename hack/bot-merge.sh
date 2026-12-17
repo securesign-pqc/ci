@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# bot-merge.sh [REPO BASE] merges green ci-pin, replaces, vulns, bump and watch PRs that only sealhouse-bot wrote, on ci, every caller or REPO.
+# bot-merge.sh [REPO BASE] merges green ci-pin, replaces, vulns, bump, watch and replaces-lock PRs that only sealhouse-bot wrote, on ci,
+# every caller or REPO.
 # On a fork it brings the oldest green one that rhtas/main has moved past up to date, once no other is running its checks;
 # one that failed only for a replace rhtas/main has since taken counts as green for this.
 set -euo pipefail
@@ -54,6 +55,12 @@ bump_only() {
     ((.[0].patch // "") | split("\n") | map(select(test("^[-+]")))) as $l |
     length == 1 and .[0].filename == $f and .[0].status == "modified" and
       ($l | length) == 2 and ($l[0] | startswith("-" + $k)) and ($l[1] | test("^\\+" + $k + $i + "[0-9a-f]{64}$"))' >/dev/null
+}
+
+# lock_only reads a PR's files and passes when they only change replaces.lock's lines, not its comments.
+lock_only() {
+  jq -e '((.[0].patch // "") | split("\n") | map(select(test("^[-+]")) | .[1:])) as $l |
+    length == 1 and .[0].filename == "replaces.lock" and .[0].status == "modified" and ($l | length) > 0 and all($l[]; test("^[^#[:space:]]"))' >/dev/null
 }
 
 # watch_only [PIN] reads a watch PR's files and passes when each change is one watch-pr.sh makes, by ci main's watch.lock.
@@ -163,6 +170,12 @@ while read -r number ref sha author; do
         continue
       fi
       ;;
+    replaces-lock/*)
+      if [ "${repo}" != ci ] || ! lock_only <<<"${files}"; then
+        echo "${repo}: PR ${number} (${ref}) changes more than replaces.lock's lines: it needs a maintainer"
+        continue
+      fi
+      ;;
     replaces/* | vulns/*)
       if ! jq -e 'length > 0 and all(.[]; .filename | test("(^|/)go\\.(mod|sum)$"))' <<<"${files}" >/dev/null; then
         echo "${repo}: PR ${number} (${ref}) changes more than go.mod and go.sum: it needs a maintainer"
@@ -189,7 +202,7 @@ while read -r number ref sha author; do
     continue
   fi
   echo "${repo}: merged PR ${number} (${ref})"
-done < <(jq -r '[.[] | select(.head.ref | test("^(ci-pin|replaces|vulns|bump|watch)/"))] | sort_by(.number) | .[] | "\(.number) \(.head.ref) \(.head.sha) \(.user.login)"' <<<"${pulls}")
+done < <(jq -r '[.[] | select(.head.ref | test("^(ci-pin|replaces|replaces-lock|vulns|bump|watch)/"))] | sort_by(.number) | .[] | "\(.number) \(.head.ref) \(.head.sha) \(.user.login)"' <<<"${pulls}")
 
 # One update at a time: its lane hands off to the next run, which merges it and updates the next.
 [ -n "${stale}" ] || exit 0

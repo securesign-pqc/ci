@@ -61,11 +61,13 @@ jobs:
           fi
           "${CI_DIR}/test/report-site-check.sh" "${RUNNER_TEMP}/report-site"
 
-  # A watch PR's green lane asks sealhouse-bump-update to merge it; its own job, so the dispatch key never shares a
-  # runner with the PR's code.
+  # A watch or replaces-lock PR's green lane asks sealhouse-bump-update to merge it; its own job, so the dispatch key
+  # never shares a runner with the PR's code.
   hand-off:
     needs: pr
-    if: github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'watch/')
+    if: >-
+      github.event_name == 'pull_request' &&
+      (startsWith(github.event.pull_request.head.ref, 'watch/') || startsWith(github.event.pull_request.head.ref, 'replaces-lock/'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
