@@ -441,3 +441,14 @@ date	repo	osv	module	version	fixed	due
 2026-12-16T08:45:32Z	sigstore-go					
 2026-12-16T08:45:32Z	timestamp-authority	GO-2026-7051	golang.org/x/net	v0.63.0	v0.64.0	2026-12-15
 2026-12-16T08:45:32Z	secure-sign-pqc-operator	GO-2026-7051	golang.org/x/net	v0.61.0	v0.64.0	2026-12-15
+2026-12-17T08:45:34Z	cosign					
+2026-12-17T08:45:34Z	dex					
+2026-12-17T08:45:34Z	fulcio					
+2026-12-17T08:45:34Z	go-oidc					
+2026-12-17T08:45:34Z	go-tuf					
+2026-12-17T08:45:34Z	protobuf-specs					
+2026-12-17T08:45:34Z	rekor-tiles					
+2026-12-17T08:45:34Z	sigstore					
+2026-12-17T08:45:34Z	sigstore-go					
+2026-12-17T08:45:34Z	timestamp-authority					
+2026-12-17T08:45:34Z	secure-sign-pqc-operator					
