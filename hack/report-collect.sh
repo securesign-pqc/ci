@@ -217,6 +217,17 @@ trend() {
 soak="$(trend soak-trend soak-trend.tsv)"
 vulns="$(trend vuln-trend vuln-trend.tsv)"
 watch="$(trend watch-trend watch-trend.tsv)"
+# The pins as the last watch saw them, with each stale pin whose take images.lock now holds shown as current.
+pins='[]'
+if git -C "${work}/ci" rev-parse -q --verify refs/remotes/origin/watch-trend >/dev/null; then
+  git -C "${work}/ci" show HEAD:images.lock >"${work}/images.lock" 2>/dev/null || : >"${work}/images.lock"
+  pins="$(git -C "${work}/ci" show refs/remotes/origin/watch-trend:watch-trend.tsv | jq -Rsc --rawfile lock "${work}/images.lock" '
+    ([$lock | split("\n")[] | capture("^(?<k>[A-Za-z0-9_]+)=(?<v>.+)$") | {(.k): .v}] | add // {}) as $have |
+    split("\n") | map(select(. != "") | split("\t")) | .[0] as $h | .[1:] | map([$h, .] | transpose | map({(.[0]): .[1]}) | add) |
+    (map(.date) | max) as $last | map(select(.date == $last)) |
+    map(if .state == "stale" and .take != "" and $have[.pin] == .take
+      then .state = "ok" | .pinned = .latest | .pinned_built = .latest_built | .take = "" | .problem = "" else . end)')"
+fi
 
 # pull_state SLUG N FORK prints upstream PR N's state, beside the head carries.lock says FORK carries.
 carry_lock="$(git -C "${work}/ci" show HEAD:carries.lock 2>/dev/null | grep -vE '^\s*(#|$)' || true)"
@@ -311,7 +322,7 @@ jq -n --arg day "${day}" --arg from "${from}" --arg to "${to}" \
   --arg now "${REPORT_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" \
   --slurpfile syncs "${j}/syncs" --slurpfile images "${j}/images" --slurpfile prs "${j}/prs" \
   --slurpfile alphas "${j}/alphas" --slurpfile nightly "${j}/nightly" --slurpfile runs "${j}/runs" \
-  --slurpfile behind "${j}/behind" --slurpfile carries "${j}/carries" --slurpfile replaces "${j}/replaces" --argjson soak "${soak:-[]}" --argjson vulns "${vulns:-[]}" --argjson watch "${watch:-[]}" \
+  --slurpfile behind "${j}/behind" --slurpfile carries "${j}/carries" --slurpfile replaces "${j}/replaces" --argjson soak "${soak:-[]}" --argjson vulns "${vulns:-[]}" --argjson watch "${watch:-[]}" --argjson pins "${pins}" \
   --argjson open "${open_prs}" --arg alpha "${alpha_now}" '{
     schema: 1, date: $day, status: "ok", partial: ($now < $to or any($runs[0][]; .status != "completed")), window: {from: $from, to: $to},
     run: {id: $run_id, url: $run_url, ci: $ci, collected_at: $now},
@@ -320,6 +331,6 @@ jq -n --arg day "${day}" --arg from "${from}" --arg to "${to}" \
     runs: $runs[0], nightly: ($nightly | sort_by(.created_at)),
     soak: $soak, vulns: $vulns, watch: $watch,
     snapshot: {at: $now, alpha: $alpha, behind: ($behind | sort_by(.repo)), carries: ($carries | sort_by(.repo)),
-      replaces: ($replaces | sort_by(.module)), open_prs: $open}
+      replaces: ($replaces | sort_by(.module)), open_prs: $open, pins: $pins}
   }' >"${work}/report.json"
 mv "${work}/report.json" "${out}"

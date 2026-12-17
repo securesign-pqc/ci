@@ -140,7 +140,9 @@ printf '# <module> <fork module> <fork version> <drop when> <reason>\n%s\n%s\n%s
   'github.com/x/lib2 github.com/securesign-pqc/timestamp-authority v1.0.1-rhtas.1 upstream>=v9.0.0 GO-2026-0007 in lib2' \
   'github.com/x/lib3 github.com/securesign-pqc/timestamp-authority v1.0.1-rhtas.1 promote=v2.0.0 lib3 fix' \
   'github.com/x/lib4 github.com/securesign-pqc/timestamp-authority v1.0.1-rhtas.1 carry=56 the fork'"'"'s own change' >"${ci_dir}/replaces.lock"
-git -C "${ci_dir}" add carries.lock replaces.lock
+# images.lock holds the pin the watch below finds stale.
+printf 'HI_CORE_RUNTIME=r/hi/core-runtime:latest@sha256:00\nREGISTRY=r/registry:3@sha256:11\n' >"${ci_dir}/images.lock"
+git -C "${ci_dir}" add carries.lock replaces.lock images.lock
 commit "${ci_dir}" "$(at '-30 days')" "ci" >/dev/null
 git -C "${ci_dir}" switch -q -c soak-trend
 printf 'date\tcommit\tcsv\tgoroutines\theap_mib\tsys_mib\tkills\tresult\n%s\tabc\top.v0.1.0-alpha.1\t139\t12.5\t30.1\t14\tpass\n%s\tdef\top.v0.1.0-alpha.2\t141\t12.9\t30.0\t15\tpass\n' \
@@ -286,10 +288,25 @@ jq -e '.snapshot.replaces == [
     reason: "the fork'"'"'s own change", condition: {kind: "carry", number: 56, url: "https://github.com/securesign-pqc/timestamp-authority/pull/56", released: null}, consumers: []}]' "${r}" >/dev/null ||
   fail "replaces: $(jq -c .snapshot.replaces "${r}")"
 ok "the snapshot has each replaces.lock line: how far upstream is with its drop condition, a carry never, and which forks have its replace"
+jq -e '[.snapshot.pins[] | "\(.date[11:16]) \(.pin) \(.state) \(.take)"] == ["08:50 HI_CORE_RUNTIME stale r/hi/core-runtime:latest@sha256:aa", "08:50 REGISTRY unwatched "]' "${r}" >/dev/null ||
+  fail "pins: $(jq -c .snapshot.pins "${r}")"
+ok "the snapshot has the last watch's pins, a stale one still stale while images.lock holds the old pin"
 
 REPORT_RUN_ID=78 REPORT_NOW=2026-03-12T01:00:00Z "${hack}/report-collect.sh" "${day}" "${out}/again.json"
 cmp <(jq -S 'del(.run, .snapshot)' "${r}") <(jq -S 'del(.run, .snapshot)' "${out}/again.json") || fail "a rerun differs"
 ok "a rerun of the same day gives the same report, but for the run and the snapshot"
+
+# The watch's PR merges, so images.lock holds the take before the next watch.
+git -C "${ci_dir}" switch -q main
+printf 'HI_CORE_RUNTIME=r/hi/core-runtime:latest@sha256:aa\nREGISTRY=r/registry:3@sha256:11\n' >"${ci_dir}/images.lock"
+git -C "${ci_dir}" add images.lock
+commit "${ci_dir}" "$(at '09:00')" "Update HI_CORE_RUNTIME 2.43" >/dev/null
+git -C "${ci_dir}" push -q "${gitroot}/securesign-pqc/ci.git" main
+REPORT_RUN_ID=78 "${hack}/report-collect.sh" "${day}" "${out}/taken.json"
+jq -e '[.snapshot.pins[] | "\(.pin) \(.state) \(.pinned_built) \(.take)\(.problem)"] == ["HI_CORE_RUNTIME ok 2026-03-09T00:00:00Z ", "REGISTRY unwatched  "]
+' "${out}/taken.json" >/dev/null || fail "taken pin: $(jq -c .snapshot.pins "${out}/taken.json")"
+cmp <(jq -S .watch "${r}") <(jq -S .watch "${out}/taken.json") || fail "the watch rows changed: $(jq -c .watch "${out}/taken.json")"
+ok "a stale pin whose take images.lock now holds is current in the snapshot, while the day's watch rows stay as the watch saw them"
 
 "${hack}/report-collect.sh" 2026-03-01 "${out}/2026-03-01.json"
 jq -e '.status == "ok" and .syncs == [] and .images == [] and .prs == [] and .alphas == [] and .runs == [] and .nightly == []
@@ -382,7 +399,18 @@ jq -e '.vulns == [{date: "2026-03-10", fix: 2, baking: 1, nofix: 1, repos: 2}]' 
 ok "a day with two scans counts the last, so a fix found in the first and merged before the second is gone"
 jq -e '[.pins[] | "\(.pin) \(.state) \(.take)"] == ["HI_CORE_RUNTIME stale r/hi/core-runtime:latest@sha256:aa", "REGISTRY unwatched "]' "${ru}" >/dev/null ||
   fail "pins: $(jq -c .pins "${ru}")"
-ok "the pins are the last watch's rows, with the image to take for a stale one"
+ok "the pins are the latest snapshot's, with the image to take for a stale one"
+cp "${daily}/${day}.json" "${t}/day.json"
+cp "${out}/taken.json" "${daily}/${day}.json"
+"${hack}/report-rollup.sh" "${daily}" "${t}/taken-rollup.json"
+jq -e '[.pins[] | "\(.pin) \(.state)"] == ["HI_CORE_RUNTIME ok", "REGISTRY unwatched"]' "${t}/taken-rollup.json" >/dev/null ||
+  fail "taken pins: $(jq -c .pins "${t}/taken-rollup.json")"
+jq 'del(.snapshot.pins)' "${t}/day.json" >"${daily}/${day}.json"
+"${hack}/report-rollup.sh" "${daily}" "${t}/old-rollup.json"
+jq -e '[.pins[] | "\(.pin) \(.state)"] == ["HI_CORE_RUNTIME stale", "REGISTRY unwatched"]' "${t}/old-rollup.json" >/dev/null ||
+  fail "pins without a snapshot: $(jq -c .pins "${t}/old-rollup.json")"
+mv "${t}/day.json" "${daily}/${day}.json"
+ok "the rollup takes a taken pin as current, and falls back to the last watch's rows for a report from before snapshots held pins"
 jq '.nightly = [.nightly[0] | .id = 899 | .conclusion = "failure" | .created_at = "2026-03-10T02:00:00Z" | .url = "https://github.example/runs/899"]
   + .nightly' "${daily}/${day}.json" >"${t}/rerun.json"
 mv "${t}/rerun.json" "${daily}/${day}.json"
