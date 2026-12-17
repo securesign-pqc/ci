@@ -55,14 +55,11 @@ A bot PR merges only as tested on the branch it lands on. On a fork, `bot-merge.
 flowchart LR
   fix["fork rhtas/main<br/>library fix"] -->|"sealhouse-replaces 07:23<br/>release-library.sh"| tag[("fork module tag")]
   tag --> invpr(["replaces.lock PR on ci"])
-  invpr --> review{{"maintainer review"}}
-  review -->|auto-merge| lock["ci replaces.lock"]
+  invpr -->|"sealhouse-bump-update: bot-merge.sh<br/>green, bot-signed, replaces.lock lines only"| lock["ci replaces.lock"]
   lock -->|"sealhouse-replaces<br/>replace-consumers.sh"| reppr(["replaces PRs<br/>consumer forks"])
   reppr -->|"sealhouse-bump-update: bot-merge.sh<br/>green, bot-signed, go.mod and go.sum only"| consumers["consumer rhtas/main"]
 
-  classDef gate fill:#fde2e1,stroke:#c0392b,color:#000
   classDef pr fill:#e8f0fe,stroke:#1a73e8,color:#000
-  class review gate
   class invpr,reppr pr
 ```
 
@@ -72,7 +69,7 @@ Deleting a line takes its consumers back to the version their own `go.mod` requi
 
 1. Every fork and the operator that replaces the module, or builds with a version below the release, gets a PR, `replaces/promote-<module>-<release>`, that drops the replace and runs `go get` to the release. A fork's is the `<drop>` carry `UPSTREAM: <drop>: Take <module> <release>`, its `Go-Get` trailers redone by each sync until upstream requires the release itself. Bot-merge merges them as it does replaces PRs; a red one is reported, and holds the line; one its base has moved away from is opened again.
 2. While the line is promoted, a consumer that requires the release or newer needs no replace: the Replaces step passes it, `apply-replaces.sh` drops its replace rather than add one, and a sync drops a replace that a carry's `Go-Get` bump takes past the fork release.
-3. Once no consumer still replaces the module or builds below the release, the run opens a ci PR deleting the line, which merges on a maintainer's approval.
+3. Once no consumer still replaces the module or builds below the release, the run opens a ci PR deleting the line, which `bot-merge.sh` merges once green.
 
 ### A vulnerability with a fix
 

@@ -138,8 +138,6 @@ class H(BaseHTTPRequestHandler):
             return self.reply(200, state.get("jobs", {}).get(rest.split("/")[3], {"steps": []}))
         if method == "GET" and rest.endswith("/check-runs"):
             return self.reply(200, {"check_runs": state.get("checks_by_sha", {}).get(rest.split("/")[2], state["checks"])})
-        if method == "POST" and rest.endswith("/requested_reviewers") and state.get("reviews_refused"):
-            return self.reply(422, {"message": "Reviews may only be requested from collaborators."})
         if method == "GET" and re.match(r"/pulls/\d+$", rest):
             return self.reply(200, state.get("pr_details", {}).get(rest.split("/")[2], {}))
         pr = re.match(r"/pulls/(\d+)/(commits|files|merge)$", rest)

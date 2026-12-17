@@ -87,7 +87,7 @@ state "$(jq -n --arg f "${file}" '{files: {($f): "# Pins.\nTSA_IMAGE=old\nOTHER_
           {number: 8, node_id: "PR_keep", head: {ref: "bump/2.0-fulcio-image-aaaaaaaaaaaa", sha: "e"}}]}')"
 reset_log
 "${hack}/bump-pr.sh" timestamp-authority "${commit}" "${image}" rhtas/main >/dev/null
-calls POST access_tokens | jq -e '.body == {permissions: {contents: "write", pull_requests: "write", members: "read"}, repositories: ["secure-sign-pqc-operator"]}' >/dev/null || fail "bot token scope"
+calls POST access_tokens | jq -e '.body == {permissions: {contents: "write", pull_requests: "write"}, repositories: ["secure-sign-pqc-operator"]}' >/dev/null || fail "bot token scope"
 calls POST /git/blobs | jq -r .body.content | grep -qx "TSA_IMAGE=${image}" || fail "the blob does not pin the image"
 calls POST /git/blobs | jq -r .body.content | grep -qx 'OTHER_IMAGE=keep' || fail "the blob lost a pin"
 calls POST /git/commits | jq -e --arg s "Bump the 2.0 tsa image to timestamp-authority rhtas/main ${commit:0:12}" \
@@ -98,16 +98,8 @@ calls PATCH 'pulls/9$' | jq -e '.body.state == "closed"' >/dev/null || fail "sta
 calls DELETE 'bump/2.0-tsa-image-aaaaaaaaaaaa$' | grep -q . || fail "stale branch left"
 [ -z "$(calls PATCH 'pulls/8$')" ] || fail "closed another image's PR"
 calls POST /graphql | jq -e '.body.variables.id == "PR_new" and (.body.query | test("mergeMethod: SQUASH"))' >/dev/null || fail "auto-merge"
-calls POST 'operator/pulls/[0-9]+/requested_reviewers$' | jq -e '.body == {team_reviewers: ["maintainers"]}' >/dev/null || fail "bump-pr review request"
-ok "bump-pr opens one PR, asks the maintainers for a review, closes the stale one and asks for auto-merge"
-
-state "$(jq -n --arg f "${file}" '{files: {($f): "TSA_IMAGE=old\n"}, pulls: [], reviews_refused: true}')"
-reset_log
-"${hack}/bump-pr.sh" timestamp-authority "${commit}" "${image}" rhtas/main >"${t}/out" 2>&1 || fail "a refused review request stopped bump-pr"
-grep -q '::warning::could not request a review from securesign-pqc/maintainers' "${t}/out" || fail "no warning for a refused review request"
-calls POST /graphql | grep -q . || fail "a refused review request skipped auto-merge"
-state '{"reviews_refused": false}'
-ok "bump-pr warns and carries on when GitHub refuses the review request"
+[ -z "$(calls POST 'requested_reviewers$')" ] || fail "bump-pr asked for a review, which bot-merge makes unnecessary"
+ok "bump-pr opens one PR, asks no one for review, closes the stale one and asks for auto-merge"
 
 state "$(jq -n --arg f "${file}" '{files: {($f): "TSA_IMAGE=old\n"}, pulls: [], graphql_error: true}')"
 expect_fail "${hack}/bump-pr.sh" timestamp-authority "${commit}" "${image}" rhtas/main
@@ -495,6 +487,45 @@ KIND=evil")]" \
   grep -q "PR 21 (watch/0123456789ab) changes more than watch.lock lets the watch move" "${t}/out" || fail "a wider ci watch PR not reported: $(cat "${t}/out")"
 done
 ok "bot-merge squashes a green ci watch PR that moves only watched pins by their policy, a new minor and its matrix version, GO and ci's noted files, and refuses anything more"
+
+# bot-merge on replaces-lock PRs: ci's replaces.lock lines, never its comments or another file, and only on ci.
+lfile() { # FILE OLD_LINES NEW_LINES, each newline-separated
+  jq -nc --arg f "$1" --arg o "$2" --arg n "$3" '{filename: $f, status: "modified",
+    patch: ("@@ -1,3 +1,3 @@\n # <module> <fork module> <fork release> <drop when> <reason>\n" + ([$o | split("\n")[] | select(. != "") | "-" + .] + [$n | split("\n")[] | select(. != "") | "+" + .] | join("\n")))}'
+}
+lock_merge() { # REPO FILES
+  state "$(jq -nc --argjson g "${green}" --argjson f "$2" --argjson c "$(signed 'replaces.lock: github.com/x/lib => github.com/securesign-pqc/lib v1.0.0-rhtas.2')" \
+    --argjson p "[$(botpr 31 replaces-lock/github.com-x-lib-v1.0.0-rhtas.2 'sealhouse-bot[bot]')]" \
+    '{pulls: $p, checks: $g, checks_by_sha: {}, compare_status: {}, behind: {}, merge_refused: [], update_refused: [], pr_commits: {"31": $c}, pr_files: {"31": $f},
+      jobs: {}, compare_commits: {}}')"
+  reset_log
+  "${hack}/bot-merge.sh" "$1" "$([ "$1" = ci ] && echo main || echo rhtas/main)" >"${t}/out"
+}
+l_old="github.com/x/lib github.com/securesign-pqc/lib v1.0.0-rhtas.1 carry=5 the fork's fix"
+l_new="github.com/x/lib github.com/securesign-pqc/lib v1.0.0-rhtas.2 carry=5 the fork's fix"
+l_two="github.com/x/two github.com/securesign-pqc/two v2.0.0-rhtas.1 upstream>=v2.0.1 GO-2099-0002 in two"
+for good in "[$(lfile replaces.lock "${l_old}" "${l_new}")]" "[$(lfile replaces.lock "" "${l_two}")]" "[$(lfile replaces.lock "${l_two}" "")]"; do
+  lock_merge ci "${good}"
+  calls PUT 'ci/pulls/31/merge$' | jq -e '.body == {merge_method: "squash", sha: "sha31",
+    commit_title: "replaces.lock: github.com/x/lib => github.com/securesign-pqc/lib v1.0.0-rhtas.2", commit_message: ""}' >/dev/null ||
+    fail "a green replaces-lock PR that changes only replaces.lock's lines was not merged: ${good} $(cat "${t}/out")"
+done
+for bad in \
+  "[$(lfile replaces.lock "# old comment" "# new comment")]" \
+  "[$(lfile replaces.lock "${l_old}" "${l_new}
+# note")]" \
+  "[$(lfile replaces.lock "${l_old}" "${l_new}"), $(lfile carries.lock "" "app 1 $(printf 'a%.0s' {1..40})")]" \
+  "[$(lfile images.lock "A=x" "A=y")]" \
+  "[$(jq -nc '{filename: "replaces.lock", status: "added", patch: "@@ -0,0 +1 @@\n+github.com/x/lib github.com/securesign-pqc/lib v1.0.0-rhtas.2 carry=5 x"}')]"; do
+  lock_merge ci "${bad}"
+  [ -z "$(calls PUT 'pulls/31/merge$')" ] || fail "merged a replaces-lock PR that changes more than replaces.lock's lines: ${bad}"
+  grep -q "PR 31 (replaces-lock/github.com-x-lib-v1.0.0-rhtas.2) changes more than replaces.lock's lines: it needs a maintainer" "${t}/out" ||
+    fail "a wider replaces-lock PR not reported: $(cat "${t}/out")"
+done
+lock_merge app "[$(lfile replaces.lock "${l_old}" "${l_new}")]"
+[ -z "$(calls PUT 'pulls/31/merge$')" ] || fail "merged a replaces-lock PR outside ci"
+grep -q "PR 31 .* changes more than replaces.lock's lines" "${t}/out" || fail "a replaces-lock PR outside ci not reported: $(cat "${t}/out")"
+ok "bot-merge squashes a green replaces-lock PR on ci that moves, adds or removes replaces.lock lines, and refuses one that touches a comment or another file, or is outside ci"
 
 op_good="[$(wfile .github/workflows/sealhouse-resilience.yaml "      image: ${hg}:1.27-fips-builder@${dc}" "      image: ${hg}:1.27-fips-builder@${da}"),
   $(wfile versions/2.0/images.env "NGINX_IMAGE=${ng}@${dc}" "NGINX_IMAGE=${ng}@${da}")]"
