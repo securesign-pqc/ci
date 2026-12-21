@@ -38,9 +38,15 @@ jobs:
     permissions:
       actions: write
     steps:
+      # A link that fails here breaks the chain, so a network blip is retried.
       - name: Scripts
         run: |
-          git clone -q "https://github.com/${GITHUB_REPOSITORY}.git" ci
+          for i in 1 2 3 4 5; do
+            git clone -q "https://github.com/${GITHUB_REPOSITORY}.git" ci && break
+            [ "${i}" -lt 5 ] || exit 1
+            rm -rf ci
+            sleep 15
+          done
           git -C ci checkout -q --detach "${GITHUB_SHA}"
       - name: Start what is due
         env:
@@ -60,9 +66,15 @@ jobs:
     permissions:
       actions: write
     steps:
+      # A link that fails here breaks the chain, so a network blip is retried.
       - name: Scripts
         run: |
-          git clone -q "https://github.com/${GITHUB_REPOSITORY}.git" ci
+          for i in 1 2 3 4 5; do
+            git clone -q "https://github.com/${GITHUB_REPOSITORY}.git" ci && break
+            [ "${i}" -lt 5 ] || exit 1
+            rm -rf ci
+            sleep 15
+          done
           git -C ci checkout -q --detach "${GITHUB_SHA}"
       - name: Start the next link
         env:
