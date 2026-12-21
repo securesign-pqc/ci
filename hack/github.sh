@@ -1,8 +1,8 @@
 # GitHub API helpers. Source, do not execute.
 
 gh_api_url="${GITHUB_API_URL:-https://api.github.com}"
-# A blip in GitHub's API, a 5xx or 429, is retried with doubling waits for up to about four minutes.
-read -ra gh_retry <<<"${SEALHOUSE_API_RETRY:---retry 8 --retry-max-time 240}"
+# A blip in GitHub's API, a 5xx, a 429 or a refused connection, is retried with doubling waits for up to about four minutes.
+read -ra gh_retry <<<"${SEALHOUSE_API_RETRY:---retry 8 --retry-max-time 240 --retry-connrefused}"
 # shellcheck source=hack/org.sh
 source "$(dirname "${BASH_SOURCE[0]}")/org.sh"
 
