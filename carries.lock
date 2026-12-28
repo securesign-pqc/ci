@@ -2,3 +2,4 @@
 go-oidc 507 7704c241dfcbead15b95ada0264348316c90a40c remove
 rekor-tiles 1036 428557c81c1a8d27ccd4e8957d1d5c52313cb1e8
 dex 5276 50570c478b18ed29825fca18ce0ccbdb6bcbbbab
+sigstore-go 749 d07e4c21e7815f73d0dce2ff711c1e50d8c3dbe4
