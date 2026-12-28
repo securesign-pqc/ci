@@ -44,9 +44,9 @@ docker build "${cache[@]}" -f "${repo}/${CONTAINERFILE}" \
 "${root}/hack/test-image.sh" "${repo}" "${ref}" >&2
 
 start_registry
-docker push "${ref}" >&2
-insecure=()
-case "${registry}" in localhost:*) insecure=(--insecure) ;; esac
-digest="$(crane digest "${insecure[@]}" "${ref}")"
+# The digest comes from the push: the registry can lag in serving the new tag.
+push="$(docker push "${ref}" | tee /dev/stderr)"
+digest="$(sed -n 's/.*: digest: \(sha256:[0-9a-f]\{64\}\) size: .*/\1/p' <<<"${push}" | tail -1)"
+[ -n "${digest}" ] || { echo "docker push printed no digest for ${ref}" >&2; exit 1; }
 "${root}/hack/sign-image.sh" "${registry}/${gh_org}/${IMAGE}@${digest}"
 echo "${IMAGE}@${digest}"
