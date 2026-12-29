@@ -75,7 +75,10 @@ echo IMAGE=tsa >"${fork}/.sealhouse/build.env"
 mkdir -p "${fork}/sub"
 printf 'module example.com/tsa\n\ngo 1.25\n\nrequire (\n\tgithub.com/sigstore/sigstore-go v1.4.0\n\tgithub.com/x/lib2 v1.0.0\n)\n\nreplace github.com/sigstore/sigstore-go => github.com/securesign-pqc/sigstore-go v1.4.1-rhtas.1\n' >"${fork}/go.mod"
 printf 'module example.com/tsa/sub\n\ngo 1.25\n\nrequire github.com/sigstore/sigstore-go v1.4.0\n\nreplace github.com/sigstore/sigstore-go => github.com/securesign-pqc/sigstore-go v1.4.0-rhtas.1\n' >"${fork}/sub/go.mod"
-git -C "${fork}" add .sealhouse/build.env go.mod sub/go.mod
+# An example builds lib4 from the fork's own tree, which is no consumer, and lib2 from outside it, which is.
+mkdir -p "${fork}/examples/ex"
+printf 'module example.com/tsa/examples/ex\n\ngo 1.25\n\nrequire (\n\tgithub.com/x/lib2 v1.0.0\n\tgithub.com/x/lib4 v1.0.0\n)\n\nreplace (\n\tgithub.com/x/lib2 => ../../../lib2\n\tgithub.com/x/lib4 => ../../\n)\n' >"${fork}/examples/ex/go.mod"
+git -C "${fork}" add .sealhouse/build.env go.mod sub/go.mod examples/ex/go.mod
 c0="$(commit "${fork}" "$(at '-3 days')" "UPSTREAM: <carry>: image build")"
 git -C "${fork}" fetch -q "${up}" "${u2}"
 GIT_COMMITTER_DATE="@$(at '02:00') +0000" git -C "${fork}" merge -q --no-ff -m "Merge upstream main ${u2:0:7} into rhtas/main" "${u2}"
@@ -281,7 +284,8 @@ jq -e '.snapshot.replaces == [
       {path: "sub/go.mod", replaced: "github.com/securesign-pqc/sigstore-go v1.4.0-rhtas.1", state: "other"}]}]},
   {module: "github.com/x/lib2", fork_module: "github.com/securesign-pqc/timestamp-authority", version: "v1.0.1-rhtas.1", drop: "upstream>=v9.0.0",
     reason: "GO-2026-0007 in lib2", condition: {kind: "version", want: "v9.0.0", released: null},
-    consumers: [{repo: "timestamp-authority", state: "missing", files: [{path: "go.mod", replaced: null, state: "missing"}]}]},
+    consumers: [{repo: "timestamp-authority", state: "missing", files: [{path: "examples/ex/go.mod", replaced: "../../../lib2", state: "other"},
+      {path: "go.mod", replaced: null, state: "missing"}]}]},
   {module: "github.com/x/lib3", fork_module: "github.com/securesign-pqc/timestamp-authority", version: "v1.0.1-rhtas.1", drop: "promote=v2.0.0",
     reason: "lib3 fix", condition: {kind: "promote", want: "v2.0.0", released: null}, consumers: []},
   {module: "github.com/x/lib4", fork_module: "github.com/securesign-pqc/timestamp-authority", version: "v1.0.1-rhtas.1", drop: "carry=56",
