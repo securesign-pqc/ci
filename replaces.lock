@@ -3,3 +3,4 @@
 # promote=vX.Y.Z, set by a maintainer, takes every consumer to that upstream release and then deletes the line.
 # github.com/x/y github.com/securesign-pqc/y v1.2.4-rhtas.1 upstream>=v1.2.5 CVE-2026-1 in y's parser
 github.com/sigstore/fulcio github.com/securesign-pqc/fulcio v1.10.3-rhtas.4 carry=56 In-cluster issuer for Rekor's identity entries
+github.com/sigstore/sigstore-go github.com/securesign-pqc/sigstore-go v1.4.3-rhtas.1 upstream-pr=749 ML-DSA-44 identity receipt type 0x01 to match rekor-tiles
