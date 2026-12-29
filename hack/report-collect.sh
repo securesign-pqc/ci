@@ -283,8 +283,14 @@ if [ -s "${work}/replaces.lines" ]; then
     git clone -q --depth 1 --filter=blob:none --no-checkout -b rhtas/main "${git_base}/${f}.git" "${d}"
     while read -r path; do
       git -C "${d}" show "HEAD:${path}" >"${work}/go.mod"
-      go mod edit -json "${work}/go.mod" | jq -c --arg r "${f}" --arg p "${path}" \
-        '{repo: $r, path: $p, requires: [.Require // [] | .[].Path], replaces: [.Replace // [] | .[] | {old: .Old.Path, new: .New.Path, version: .New.Version}]}' >>"${j}/gomods"
+      # A replace by a relative path that stays inside the fork builds the module from the fork's own tree, as apply-replaces.sh skips it.
+      go mod edit -json "${work}/go.mod" | jq -c --arg r "${f}" --arg p "${path}" '
+        def in_repo: (.New.Version // "") == "" and (.New.Path | test("^\\.\\.?/")) and
+          (reduce (.New.Path | split("/"))[] as $s ($p | split("/") | .[:-1];
+            if . == null then null elif $s == ".." then (if length == 0 then null else .[:-1] end)
+            elif $s == "." or $s == "" then . else . + [$s] end) != null);
+        {repo: $r, path: $p, requires: [.Require // [] | .[].Path],
+          replaces: [.Replace // [] | .[] | {old: .Old.Path, new: .New.Path, version: .New.Version, in_repo: in_repo}]}' >>"${j}/gomods"
     done < <(git -C "${d}" ls-tree -r --name-only HEAD | grep -E '(^|/)go\.mod$')
   done
 fi
@@ -304,7 +310,7 @@ while read -r module fork_module version drop reason; do
   fi
   jq -sc --arg m "${module}" --arg fm "${fork_module}" --arg v "${version}" --arg d "${drop}" --arg why "${reason}" --argjson c "${cond}" '
     [.[] | select(any(.requires[]; . == $m) or any(.replaces[]; .old == $m)) |
-      (first(.replaces[] | select(.old == $m)) // null) as $rep |
+      (first(.replaces[] | select(.old == $m)) // null) as $rep | select($rep.in_repo | not) |
       {repo, path, replaced: (if $rep then "\($rep.new) \($rep.version // "")" | rtrimstr(" ") else null end),
         state: (if $rep == null then "missing" elif $rep.new == $fm and $rep.version == $v then "applied" else "other" end)}] |
     group_by(.repo) | map({repo: .[0].repo,
